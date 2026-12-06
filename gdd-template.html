@@ -8,7 +8,7 @@
 <!--
   GDD TEMPLATE. How to use it: see TEMPLATE.md next to this file.
   FIXED sections (keep the logic, only change numbers): 1.3 Additional mechanics (includes the win screen bonus),
-  2.1 FTUE logic, 5 Remote config, 6 IAP & offers, 7 Live ops.
+  2.1 FTUE logic, 2.2 FTUE Level win logic, 5 Remote config, 6 IAP & offers, 7 Live ops.
   PER GAME sections: everything marked "PER GAME" in the script, plus the hero.
 -->
 
@@ -503,9 +503,10 @@ const SECTIONS=[
     {id:'booster-mechanics',n:'1.5',en:'Boosters',vi:'Công cụ hỗ trợ'}]},
   {id:'ftue--tutorial',n:'2',c:2,en:'FTUE & tutorial',vi:'FTUE & hướng dẫn',subs:[
     {id:'ftue-logic',n:'2.1',en:'FTUE logic',vi:'Cách FTUE hoạt động'},
-    {id:'ftue-steps',n:'2.2',en:'FTUE steps',vi:'Các bước FTUE'},
-    {id:'element-tutorial',n:'2.3',en:'Element tutorial',vi:'Hướng dẫn yếu tố đặc biệt'},
-    {id:'booster-tutorial',n:'2.4',en:'Booster tutorial',vi:'Hướng dẫn công cụ hỗ trợ'}]},
+    {id:'ftue-level-win-logic',n:'2.2',en:'FTUE Level win logic',vi:'Logic thắng màn trong FTUE'},
+    {id:'ftue-steps',n:'2.3',en:'FTUE steps',vi:'Các bước FTUE'},
+    {id:'element-tutorial',n:'2.4',en:'Element tutorial',vi:'Hướng dẫn yếu tố đặc biệt'},
+    {id:'booster-tutorial',n:'2.5',en:'Booster tutorial',vi:'Hướng dẫn công cụ hỗ trợ'}]},
   {id:'object-set--animation',n:'3',c:3,en:'Object set & animation',vi:'Đối tượng & chuyển động',subs:[
     {id:'game-concept',n:'3.1',en:'Game concept',vi:'Ý tưởng game'},
     {id:'core-game-object-concept',n:'3.2',en:'Core game objects',vi:'Đối tượng chính'},
@@ -910,7 +911,7 @@ function view(l){
       panel(t('Logic','Cách hoạt động'),
         kv([
           [t('Shows','Hiện'),t(`Each time the Level Complete popup opens, from level 6. Bottom of the screen.`,`Mỗi lần popup Level Complete mở, từ màn 6. Nằm ở dưới màn hình.`)],
-          [t('Hidden','Ẩn'),t(`Levels 1–5: there is no win screen (see 2.1). After the last element unlocks: hidden from the next win screen on, re-center the UI.`,`Màn 1–5: không có màn hình thắng (xem 2.1). Sau khi mở yếu tố cuối cùng: ẩn từ màn hình thắng tiếp theo trở đi, căn giữa lại giao diện.`)],
+          [t('Hidden','Ẩn'),t(`Levels 1–5: there is no win screen (see 2.2). After the last element unlocks: hidden from the next win screen on, re-center the UI.`,`Màn 1–5: không có màn hình thắng (xem 2.2). Sau khi mở yếu tố cuối cùng: ẩn từ màn hình thắng tiếp theo trở đi, căn giữa lại giao diện.`)],
           [nm('Total','Tổng'),`<code>${t('next unlock level − previous unlock level','màn mở tiếp theo − màn mở trước đó')}</code>`],
           [nm('Current','Hiện tại'),`<code>${t('completed level − previous unlock level + 1','màn vừa xong − màn mở trước đó + 1')}</code>`]
         ]))+
@@ -934,7 +935,7 @@ function view(l){
           [nm('Bonus reward button','Nút Bonus reward'),t(`Video icon and “×2”. Plays a rewarded ad.`,`Có biểu tượng video và “×2”. Phát quảng cáo có thưởng.`)],
           [nm('Next Level button','Nút Next Level'),t(`Base reward only.`,`Chỉ nhận thưởng gốc.`)]
         ])+
-        `<p class="upm-cap">${t('The buttons sit above the element unlock progress banner. Levels 6–10 show only Next Level (see 2.1).','Các nút nằm trên banner tiến độ mở khóa yếu tố. Màn 6–10 chỉ có nút Next Level (xem 2.1).')}</p>`)+
+        `<p class="upm-cap">${t('The buttons sit above the element unlock progress banner. Levels 6–10 show only Next Level (see 2.2).','Các nút nằm trên banner tiến độ mở khóa yếu tố. Màn 6–10 chỉ có nút Next Level (xem 2.2).')}</p>`)+
       panel(t('Flow','Diễn biến'),ol([
         t(`Popup opens with the base reward (${GBASE}).`,`Popup mở với thưởng gốc (${GBASE}).`),
         t(`Tap <b>Bonus reward</b>: the rewarded ad plays.`,`Chạm <b>Bonus reward</b>: quảng cáo có thưởng chạy.`),
@@ -1078,8 +1079,10 @@ function view(l){
     [t('Progress save','Lưu tiến độ'),
      t(`Saved steps are skipped if the player quits and comes back.`,
        `Các bước đã lưu được bỏ qua khi người chơi thoát rồi vào lại.`)]
-  ])+
-    table(t('Win screen by level','Màn hình thắng theo màn'),
+  ]);
+
+  /* FIXED: win screen by level */
+  B['ftue-level-win-logic']=table(t('Win screen by level','Màn hình thắng theo màn'),
       [t('Level','Màn'),t('Win screen','Màn hình thắng'),t('Coin reward','Thưởng xu'),t('Element unlock progress banner','Banner tiến độ mở khóa yếu tố')],
       [
         ['1–5',
@@ -1089,22 +1092,22 @@ function view(l){
            `Cộng ẩn cho người chơi, không hiển thị.`),
          t('No','Không')],
         ['6–10',
-         t(`Level Complete popup: coin reward + <b>Next Level</b> button.`,
-           `Popup Level Complete: thưởng xu + nút <b>Next Level</b>.`),
+         t(`The text “Excellent!” with confetti. When the confetti ends, the Level Complete popup opens: coin reward + <b>Next Level</b> button.`,
+           `Chữ “Excellent!” kèm confetti bắn ra. Khi hiệu ứng confetti kết thúc, popup Level Complete hiện ra: thưởng xu + nút <b>Next Level</b>.`),
          t(`Base reward (<code>level_win_coin</code>).`,
            `Thưởng gốc (<code>level_win_coin</code>).`),
          t('Yes, at the bottom of the screen (see 1.3)','Có, ở dưới màn hình (xem 1.3)')],
         [t('11+','Từ 11'),
-         t(`Level Complete popup: coin reward + 2 buttons: <b>Next Level</b> and <b>Bonus reward</b>.`,
-           `Popup Level Complete: thưởng xu + 2 nút: <b>Next Level</b> và <b>Bonus reward</b>.`),
+         t(`The text “Excellent!” with confetti. When the confetti ends, the Level Complete popup opens: coin reward + 2 buttons: <b>Next Level</b> and <b>Bonus reward</b>.`,
+           `Chữ “Excellent!” kèm confetti bắn ra. Khi hiệu ứng confetti kết thúc, popup Level Complete hiện ra: thưởng xu + 2 nút: <b>Next Level</b> và <b>Bonus reward</b>.`),
          t(`Next Level: base reward. Bonus reward: watch a rewarded ad, get ×2 (see 1.3).`,
            `Next Level: thưởng gốc. Bonus reward: xem quảng cáo có thưởng, nhận ×2 (xem 1.3).`),
          t('Yes, at the bottom of the screen (see 1.3)','Có, ở dưới màn hình (xem 1.3)')],
         [t('After the last element unlocks','Sau khi mở yếu tố cuối cùng'),
-         t(`Same as the row for the current level.`,
-           `Giống dòng của màn hiện tại.`),
-         t(`Same as the row for the current level.`,
-           `Giống dòng của màn hiện tại.`),
+         t(`Same as level 11+.`,
+           `Giống màn từ 11 trở đi.`),
+         t(`Same as level 11+.`,
+           `Giống màn từ 11 trở đi.`),
          t('No, from the next win screen on','Không, từ màn hình thắng tiếp theo trở đi')]
       ],'wide');
 
@@ -1146,7 +1149,7 @@ function view(l){
   ];
   B['ftue--tutorial:after']=`<div class="glance">
     <h4>${t('Unlock order at a glance','Thứ tự mở khóa theo màn')}</h4>
-    <p>${t('Sections 2.2 to 2.4 on one line, in level order.','Gom các mục 2.2 đến 2.4 trên một dòng, theo thứ tự màn chơi.')}</p>
+    <p>${t('Sections 2.3 to 2.5 on one line, in level order.','Gom các mục 2.3 đến 2.5 trên một dòng, theo thứ tự màn chơi.')}</p>
     <ol class="timeline">${stops.map(s=>`<li class="${s[2]}"><span class="lv">${t('Level','Màn')} ${s[0]}</span><span class="nm"><a href="#${s[3]}">${s[1]}</a></span><span class="kd">${s[4]||(s[2]==='boost'?t('Booster','Công cụ hỗ trợ'):t('Element','Yếu tố đặc biệt'))}</span></li>`).join('')}</ol>
   </div>`;
 
