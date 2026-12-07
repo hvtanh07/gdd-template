@@ -347,6 +347,7 @@ code{font:500 .9em/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;back
 .lvcells .sq{display:grid;place-items:center;width:100%;aspect-ratio:1;border-radius:10px;background:var(--tint);font:700 1.1rem/1 var(--display)}
 .lvcells .nw{font:700 .76rem/1 var(--display);background:var(--c3);color:#fff;border-radius:999px;padding:4px 8px 3px;white-space:nowrap}
 .ent-b>.tiles+ul.bl{margin-top:16px}
+.ent-b>.tiles+.gbox{margin-top:14px}
 .ent-b>.tbl,.ent-b>.kv{margin:14px 0}
 .gbox>.tbl+p,.gbox>.kv+.tbl{margin-top:12px}
 .tbl+.tbl{margin-top:14px}
@@ -523,7 +524,9 @@ const SECTIONS=[
     {id:'popup-list',n:'7.1',en:'Popup list',vi:'Danh sách popup'},
     {id:'popup-priority',n:'7.2',en:'Popup priority',vi:'Thứ tự ưu tiên popup'},
     {id:'limited-time-reward',n:'7.3',en:'Limited Time Reward',vi:'Quà giới hạn thời gian'},
-    {id:'skip-retry',n:'7.4',en:'Skip Level & Retry with Booster',vi:'Bỏ qua màn & Chơi lại kèm công cụ'}]},
+    {id:'skip-retry',n:'7.4',en:'Skip Level & Retry with Booster',vi:'Bỏ qua màn & Chơi lại kèm công cụ'},
+    {id:'collection-event',n:'7.5',en:'Collection Event',vi:'Collection Event'},
+    {id:'leaderboard',n:'7.6',en:'Leaderboard',vi:'Bảng xếp hạng'}]},
   {id:'change-note',n:'8',c:7,en:'Change note',vi:'Ghi chú thay đổi'}
 ];
 const SEC={};
@@ -789,6 +792,136 @@ function fieldSVG(label){
   </svg>`;
 }
 
+const f1=n=>+(+n).toFixed(1);
+/* ---------- leaderboard: 7-day bot score simulator ---------- */
+const LBS_A=184,LBS_TGT=20,LBS_H=168;
+const LBS_CURVE=[1,.5,.3,.3,.3,.5,1,2,2.5,2,1.5,1.5,2.5,2,1.5,1.5,1.5,2,2.5,3,3.5,3.5,3,2];
+/* bot group: id, bots, points per day min, max, color (6 updates per day, the last adds what is left) */
+const LBS_BG=[['top',3,8000,12000,'var(--c1)'],['va',7,4000,8000,'var(--c6)'],['ac',10,1500,4000,'var(--c4)'],['ca',15,400,1500,'var(--c3)'],['li',10,50,200,'var(--c8)'],['in',4,0,0,'var(--hid)']];
+function lbsBot(lo,hi,r){
+  const ev=[],tot=LBS_CURVE.reduce((a,b)=>a+b,0);let sum=0;
+  const hour=()=>{let x=r()*tot;for(let h=0;h<24;h++){x-=LBS_CURVE[h];if(x<0)return h;}return 23;};
+  if(!hi)return ev;
+  for(let d=0;d<7;d++){
+    const D=Math.round(lo+(hi-lo)*r()),ts=[];
+    for(let i=0;i<6;i++)ts.push(d*24+hour()+r());ts.sort((a,b)=>a-b);
+    let left=D;
+    ts.forEach((tm,i)=>{const add=i<5?Math.min(left,Math.round(D/6*(.5+r()))):left;left-=add;sum+=add;if(add>0)ev.push([tm,sum]);});
+  }
+  return ev;
+}
+const LBS_G=[['top',3,.85,.7,.85,4,6,0,'var(--c1)'],['va',7,.65,.4,.8,3,5,.05,'var(--c6)'],['ac',10,.37,.2,.75,2,4,.1,'var(--c4)'],
+  ['ca',15,.18,.06,.7,1,3,.2,'var(--c3)'],['li',10,.05,.02,.65,1,1,.55,'var(--c8)'],['in',4,0,0,.6,0,0,1,'var(--hid)']];
+const LBS_GN={en:{top:'Top rivals',va:'Very active',ac:'Active',ca:'Casual',li:'Light',in:'Inactive',me:'You'},
+  vi:{top:'Đối thủ top',va:'Rất chăm',ac:'Chăm',ca:'Bình thường',li:'Ít chơi',in:'Không chơi',me:'Bạn'}};
+const LBS_CW=420,LBS_CHT=230,LBS_CL=34,LBS_CR=6;
+const LBS={seed:1,W:20,t:LBS_H,play:false,raf:0,last:0,bots:null,bseed:0,me:null,mkey:''};
+function lbsRng(a){return()=>{a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296;};}
+/* one player's 7 days: list of wins as [hour, score after the win] */
+function lbsRun(wpd,wr,slo,shi,skip,r){
+  const ev=[],tot=LBS_CURVE.reduce((a,b)=>a+b,0);let st=0,sum=0;
+  const hour=()=>{let x=r()*tot;for(let h=0;h<24;h++){x-=LBS_CURVE[h];if(x<0)return h;}return 23;};
+  const gauss=()=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(2*Math.PI*r());
+  for(let d=0;d<7;d++){
+    if(!wpd||r()<skip)continue;
+    const n=wpd/wr*(.6+.8*r()),S=slo+Math.floor(r()*(shi-slo+1)),per=n/S,hs=[];
+    for(let i=0;i<S;i++)hs.push(hour());hs.sort((a,b)=>a-b);
+    let tm=d*24;
+    for(const h of hs){
+      tm=Math.max(tm,d*24+h+r());
+      const k=Math.max(1,Math.round(per+per*.3*gauss()));let lives=5;
+      for(let i=0;i<k;i++){
+        tm+=(1+2*r())/60;
+        if(r()<wr){st=Math.min(st+1,5);sum+=Math.round(LBS_A*(.85+.35*r()))*st;if(tm<LBS_H)ev.push([tm,sum]);}
+        else{st=0;if(--lives===0)break;}
+      }
+    }
+  }
+  return ev;
+}
+function lbsData(){
+  if(!LBS.bots||LBS.bseed!==LBS.seed){
+    const r=lbsRng(LBS.seed*7919),ch='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',bots=[];
+    LBS_BG.forEach(([g,c,lo,hi,col])=>{for(let i=0;i<c;i++){
+      let nm='';for(let j=0;j<6;j++)nm+=ch[Math.floor(r()*ch.length)];
+      bots.push({g,col,nm,ev:lbsBot(lo,hi,lbsRng(Math.floor(r()*1e9)))});}});
+    LBS.bots=bots;LBS.bseed=LBS.seed;
+  }
+  const k=LBS.seed+':'+LBS.W;
+  if(LBS.mkey!==k){const s=Math.max(1,Math.min(6,Math.round(LBS.W/4)));LBS.me={g:'me',col:'var(--ink)',me:true,ev:lbsRun(LBS.W,.8,s,s,0,lbsRng(LBS.seed*104729+LBS.W))};LBS.mkey=k;}
+  return LBS.bots.concat([LBS.me]);
+}
+function lbsAt(ev,t){let s=0,w=0;for(const [h,v] of ev){if(h>t)break;s=v;w=h;}return [s,w];}
+function lbsReward(rk,sc,vi){
+  if(!sc)return vi?'Không có thưởng (0 điểm)':'No reward (0 points)';
+  const c=rk===1?1500:rk===2?1000:rk===3?600:rk<=10?300:rk<=20?150:50,bo=rk===1?5:rk===2?3:rk===3?1:0;
+  return vi?`${c.toLocaleString('en-US')} xu`+(bo?` + ${bo} mỗi loại booster`:''):`${c.toLocaleString('en-US')} coins`+(bo?` + ${bo} of each booster`:'');
+}
+function lbsChart(all,vi){
+  const W=LBS_CW,H=LBS_CHT,L=LBS_CL,R=LBS_CR,T=6,Bm=16,max=Math.max(1000,...all.map(p=>p.ev.length?p.ev[p.ev.length-1][1]:0))*1.05;
+  const X=h=>f1(L+h/LBS_H*(W-L-R)),Y=v=>f1(H-Bm-v/max*(H-T-Bm));
+  let g='';
+  for(let i=0;i<=4;i++){const v=max/1.05*i/4,y=Y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y}" dy=".35em" text-anchor="end" font-size="10" fill="var(--muted)">${v>=1000?Math.round(v/1000)+'k':Math.round(v)}</text>`;}
+  for(let d=0;d<=7;d++){const x=X(d*24);g+=`<line x1="${x}" x2="${x}" y1="${T}" y2="${H-Bm}" stroke="var(--line)" stroke-dasharray="2 3"/>`+(d<7?`<text x="${X(d*24+12)}" y="${H-8}" text-anchor="middle" font-size="10" fill="var(--muted)">${vi?'Ngày':'Day'} ${d+1}</text>`:'');}
+  const path=p=>{let d=`M${X(0)} ${Y(0)}`;p.ev.forEach(([h,v])=>{d+=`H${X(h)}V${Y(v)}`;});return d+`H${X(LBS_H)}`;};
+  const lines=all.filter(p=>!p.me).map(p=>`<path d="${path(p)}" fill="none" stroke="${p.col}" stroke-width="1.1" opacity=".75"/>`).join('')+
+    `<path d="${path(LBS.me)}" fill="none" stroke="var(--ink)" stroke-width="2.6"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto" role="img" aria-label="${vi?'Điểm của 49 bot và người chơi trong 7 ngày':'Scores of 49 bots and the player over 7 days'}">${g}
+    <clipPath id="lbsClip"><rect id="lbsClipR" x="0" y="0" width="${W}" height="${H}"/></clipPath><g clip-path="url(#lbsClip)">${lines}</g>
+    <line id="lbsNow" x1="0" x2="0" y1="${T}" y2="${H-Bm}" stroke="var(--accent)" stroke-width="1.5"/></svg>`;
+}
+function lbsFrame(){
+  const box=$('#lbSim');if(!box)return;
+  const vi=lang==='vi',all=lbsData(),N=LBS_GN[vi?'vi':'en'],t=LBS.t,W=LBS_CW,L=LBS_CL,R=LBS_CR,x=f1(L+t/LBS_H*(W-L-R));
+  const cr=$('#lbsClipR');if(cr)cr.setAttribute('width',x);
+  const nl=$('#lbsNow');if(nl){nl.setAttribute('x1',x);nl.setAttribute('x2',x);}
+  const rows=all.map(p=>{const [s,w]=lbsAt(p.ev,t);return {p,s,w};}).sort((a,b)=>b.s-a.s||(a.s?a.w-b.w:0)||(a.p.me?-1:b.p.me?1:0));
+  rows.forEach((r,i)=>r.rk=i+1);
+  const mi=rows.findIndex(r=>r.p.me),me=rows[mi];
+  const show=rows.filter((r,i)=>i<10||Math.abs(i-mi)<=1);
+  const d=Math.min(7,Math.floor(t/24)+1),hh=t>=LBS_H?'24:00':String(Math.floor(t%24)).padStart(2,'0')+':'+String(Math.floor(t%1*60)).padStart(2,'0');
+  $('#lbsT').textContent=(vi?'Ngày ':'Day ')+d+', '+hh;
+  const ts=$('#lbsTime');if(ts&&+ts.value!==t)ts.value=t;
+  $('#lbsRes').innerHTML=(vi?`<b>Bạn:</b> ${me.s.toLocaleString('en-US')} điểm, hạng <b>${me.rk}</b>/50. `:`<b>You:</b> ${me.s.toLocaleString('en-US')} points, rank <b>${me.rk}</b>/50. `)+
+    (t>=LBS_H?(vi?'Phần thưởng: ':'Reward: ')+lbsReward(me.rk,me.s,vi)+'.':(vi?'Nếu hết vòng lúc này: ':'If the round ended now: ')+lbsReward(me.rk,me.s,vi)+'.');
+  let prev=0;
+  const cs='padding:4px 6px';
+  $('#lbsBoard').innerHTML=`<div class="tbl compact" style="border-radius:10px;margin:0"><table style="font-size:.78rem;line-height:1.3"><thead><tr><th scope="col" style="${cs}">#</th><th scope="col" style="${cs}">${vi?'Tên':'Name'}</th><th scope="col" style="${cs}">${vi?'Nhóm':'Group'}</th><th scope="col" style="${cs};text-align:right">${vi?'Điểm':'Score'}</th></tr></thead><tbody>`+
+    show.map(r=>{const gap=r.rk-prev>1?`<tr><td colspan="4" style="${cs};text-align:center;color:var(--muted)">…</td></tr>`:'';prev=r.rk;
+      const sty=r.p.me?';background:var(--wip);font-weight:700':'';
+      return gap+`<tr><th scope="row" style="${cs}${sty}">${r.rk}</th><td style="${cs}${sty};white-space:nowrap" title="${N[r.p.g]}"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.p.col};margin-right:5px"></span>${r.p.me?N.me:r.p.nm}</td><td style="${cs}${sty};white-space:nowrap">${N[r.p.g]}</td><td style="${cs}${sty};text-align:right">${r.s.toLocaleString('en-US')}</td></tr>`;}).join('')+`</tbody></table></div>`;
+  const pb=$('#lbsPlay');if(pb)pb.textContent=LBS.play?(vi?'Tạm dừng':'Pause'):(vi?'Chạy 7 ngày':'Play 7 days');
+}
+function lbsTick(ts){
+  if(!LBS.play){LBS.raf=0;return;}
+  const dt=LBS.last?Math.min(.1,(ts-LBS.last)/1000):0;LBS.last=ts;
+  LBS.t=Math.min(LBS_H,LBS.t+dt*12);
+  if(LBS.t>=LBS_H)LBS.play=false;
+  lbsFrame();
+  LBS.raf=LBS.play?requestAnimationFrame(lbsTick):0;
+}
+function lbsStart(){if(LBS.t>=LBS_H)LBS.t=0;LBS.play=true;LBS.last=0;if(!LBS.raf)LBS.raf=requestAnimationFrame(lbsTick);}
+function lbsUI(){
+  const box=$('#lbSim');if(!box)return;
+  const vi=lang==='vi';
+  $('#lbsChart').innerHTML=lbsChart(lbsData(),vi);
+  $('#lbsLegend').innerHTML=LBS_G.map(g=>`<span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px"><span style="width:10px;height:3px;background:${g[8]}"></span>${LBS_GN[vi?'vi':'en'][g[0]]}</span>`).join('')+
+    `<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:10px;height:4px;background:var(--ink)"></span>${vi?'Bạn':'You'}</span>`;
+  const w=$('#lbsWin');w.value=LBS.W;$('#lbsW').textContent=LBS.W;
+  w.oninput=()=>{LBS.W=+w.value;$('#lbsW').textContent=LBS.W;$('#lbsChart').innerHTML=lbsChart(lbsData(),lang==='vi');lbsFrame();};
+  const ts=$('#lbsTime');ts.oninput=()=>{LBS.play=false;LBS.t=+ts.value;lbsFrame();};
+  $('#lbsPlay').onclick=()=>{if(LBS.play)LBS.play=false;else lbsStart();lbsFrame();};
+  $('#lbsNew').onclick=()=>{LBS.seed++;$('#lbsChart').innerHTML=lbsChart(lbsData(),lang==='vi');if(!LBS.play&&!reduceMotion)lbsStart();lbsFrame();};
+  lbsFrame();
+  if(LBS.play&&!LBS.raf)LBS.raf=requestAnimationFrame(lbsTick);
+}
+
+/* ---------- Collection Event: milestone set tabs ---------- */
+let ceSet='easy';
+function ceTabsUI(){
+  $$('[data-ce-set]').forEach(b=>{const on=b.dataset.ceSet===ceSet;b.classList.toggle('primary',on);b.setAttribute('aria-pressed',on?'true':'false');b.onclick=()=>{ceSet=b.dataset.ceSet;ceTabsUI();};});
+  $$('[data-ce-list]').forEach(d=>{d.hidden=d.dataset.ceList!==ceSet;});
+}
 /* ---------- page content (English, Vietnamese) ---------- */
 let paused=false;
 function view(l){
@@ -857,7 +990,7 @@ function view(l){
   /* FIXED: 1.3 is shared logic across projects. Keep it as it is and only change the numbers. */
 
   /* 1.3 uses panels, tiles and a small flow chart so each system and each of its parts stands apart */
-  const sys=(name,body,tags)=>ent(name,body,tags).replace('<div class="ent">','<div class="ent sys">');
+  const sys=(name,body,tags,dm)=>ent(name,body,tags,dm).replace('<div class="ent">','<div class="ent sys">');
   const panel=(title,body,sub)=>`<div class="gbox"><h5 class="gbox-h blk">${title}${sub?`<small>${sub}</small>`:''}</h5>${body}</div>`;
   const tiles=items=>`<ul class="tiles">${items.map(([v,k,cls])=>`<li${cls?` class="${cls}"`:''}><span class="tv">${v}</span><span class="tk">${k}</span></li>`).join('')}</ul>`;
   const kv=pairs=>`<dl class="kv">${pairs.map(([k,v])=>`<div class="blk"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
@@ -1249,6 +1382,34 @@ function view(l){
     rc(t('Live ops','Live Ops'),[
       ['skip_level_max_per_day',t('Skip Level — max skips per day (ad or coins). The count resets each new day.','Bỏ qua màn — số lần bỏ qua tối đa mỗi ngày (bằng quảng cáo hoặc xu). Số lần được tính lại mỗi ngày mới.'),'3',t('count','lần')],
       ['retry_booster_max_per_day',t('Retry with Booster — max uses per day (rewarded ad). The count resets each new day.','Chơi lại kèm công cụ — số lần dùng tối đa mỗi ngày (quảng cáo có thưởng). Số lần được tính lại mỗi ngày mới.'),'3',t('count','lần')]
+    ])+
+    rc(t('Collection Event','Collection Event'),[
+      ['collection_event_unlock_level',t('Completing this level starts the first event','Hoàn thành màn này sẽ mở sự kiện đầu tiên'),'18',t('level','màn')],
+      ['collection_event_duration_hours',t('Length of one event','Thời gian một sự kiện'),'72',t('h','giờ')],
+      ['collection_event_cooldown_hours',t('Cooldown between two events','Thời gian nghỉ giữa hai sự kiện'),'24',t('h','giờ')],
+      ['collection_event_first_set',t('Set of the first event','Bộ mốc của sự kiện đầu tiên'),'easy',t('set','bộ')],
+      ['collection_event_set_threshold',t('Last progress that moves the pick from Easy/Medium to Medium/Hard','Tiến độ lần trước để chuyển từ Dễ/Trung bình sang Trung bình/Khó'),'50','%'],
+      ['collection_event_colors_easy',t('Easy: color of each milestone (Y yellow, R red, B blue, P purple)','Dễ: màu của từng mốc (Y vàng, R đỏ, B xanh, P tím)'),'Y, R, B, P, B, R, Y, B, R, P, R, B, Y, P, R, Y, B, P, Y, P',t('list','danh sách')],
+      ['collection_event_colors_medium',t('Medium: color of each milestone','Trung bình: màu của từng mốc'),'R, Y, P, R, P, B, P, Y, P, Y, B, R, P, B, Y, B, Y, R, B, R',t('list','danh sách')],
+      ['collection_event_colors_hard',t('Hard: color of each milestone','Khó: màu của từng mốc'),'B, P, Y, B, R, Y, B, R, B, R, Y, P, R, Y, P, R, P, Y, P, B',t('list','danh sách')],
+      ['collection_event_streak_max',t('Max streak multiplier','Hệ số streak tối đa'),'5','×'],
+      ['collection_event_milestone_count',t('Number of milestones','Số mốc'),'20',t('count','mốc')],
+      ['collection_event_milestones_easy',t('Easy: [event items] needed for each milestone (rewards in 7.5)','Dễ: số [vật phẩm sự kiện] cần cho từng mốc (phần thưởng ở mục 7.5)'),'5, 10, 10, 15, 20, 20, 25, 25, 30, 30, 35, 40, 40, 45, 45, 50, 55, 55, 60, 60',t('[event items]','[vật phẩm sự kiện]')],
+      ['collection_event_milestones_medium',t('Medium: [event items] needed for each milestone (rewards in 7.5)','Trung bình: số [vật phẩm sự kiện] cần cho từng mốc (phần thưởng ở mục 7.5)'),'10, 15, 20, 25, 30, 40, 45, 50, 50, 55, 65, 70, 70, 75, 80, 85, 90, 90, 90, 95',t('[event items]','[vật phẩm sự kiện]')],
+      ['collection_event_milestones_hard',t('Hard: [event items] needed for each milestone (rewards in 7.5)','Khó: số [vật phẩm sự kiện] cần cho từng mốc (phần thưởng ở mục 7.5)'),'15, 25, 30, 40, 50, 60, 70, 75, 80, 85, 100, 105, 110, 115, 120, 140, 145, 150, 150, 155',t('[event items]','[vật phẩm sự kiện]')]
+    ])+
+    rc(t('Leaderboard','Bảng xếp hạng'),[
+      ['leaderboard_unlock_level',t('Unlocks on Level Complete of this level','Mở ở Level Complete của màn này'),'10',t('level','màn')],
+      ['leaderboard_round_days',t('Length of one round','Độ dài một vòng'),'7',t('days','ngày')],
+      ['leaderboard_streak_max',t('Max streak multiplier','Hệ số streak tối đa'),'5','×'],
+      ['leaderboard_group_size',t('Players per group','Số người mỗi nhóm'),'50',t('players','người')],
+      ['leaderboard_bot_groups',t('Bots per group: top, very active, active, casual, light, inactive','Số bot mỗi nhóm: top, rất chăm, chăm, bình thường, ít chơi, không chơi'),'3, 7, 10, 15, 10, 4',t('bots','bot')],
+      ['leaderboard_bot_daily_points',t('Points per day per group (min–max), same order','Điểm mỗi ngày của từng nhóm (min–max), cùng thứ tự'),'8000–12000, 4000–8000, 1500–4000, 400–1500, 50–200, 0',t('points','điểm')],
+      ['leaderboard_bot_updates_per_day',t('Score updates per bot per day (the last adds what is left)','Số lần cập nhật điểm mỗi bot mỗi ngày (lần cuối cộng phần còn lại)'),'6',t('times','lần')],
+      ['leaderboard_bot_update_share',t('Random share of each update 1–5, × day total ÷ 6','Tỉ lệ ngẫu nhiên của mỗi lần 1–5, × tổng điểm ngày ÷ 6'),'0.5–1.5','×'],
+      ['leaderboard_bot_hour_weights',t('Weight of each local hour 00–23 for update times','Trọng số từng giờ địa phương 00–23 để chọn mốc cập nhật'),'1, .5, .3, .3, .3, .5, 1, 2, 2.5, 2, 1.5, 1.5, 2.5, 2, 1.5, 1.5, 1.5, 2, 2.5, 3, 3.5, 3.5, 3, 2',t('list','danh sách')],
+      ['leaderboard_reward_coins',t('Coins for rank 1, 2, 3, 4–10, 11–20, 21–50','Xu cho hạng 1, 2, 3, 4–10, 11–20, 21–50'),'1500, 1000, 600, 300, 150, 50',coin],
+      ['leaderboard_reward_boosters',t(`Boosters of each type (${P.bo1}, ${P.bo2}, ${P.bo3}) for rank 1, 2, 3`,`Số booster mỗi loại (${P.bo1}, ${P.bo2}, ${P.bo3}) cho hạng 1, 2, 3`),'5, 3, 1',t('each','mỗi loại')]
     ]);
 
   /* ===== 6. IAP & offers ===== */
@@ -1392,8 +1553,8 @@ function view(l){
 
   /* ===== 7. Live ops ===== */
   /* FIXED: keep the logic. Only change the numbers if the new game differs. */
-  B['live-ops']=`<p class="sec-intro">${t(`Features that bring players back or help past hard levels, mostly for rewarded ads, plus the rules for every offer popup (7.1, 7.2).`,
-    `Tính năng kéo người chơi quay lại hoặc giúp qua màn khó, phần lớn đổi bằng quảng cáo có thưởng, cùng quy tắc cho mọi popup ưu đãi (7.1, 7.2).`)}</p>`;
+  B['live-ops']=`<p class="sec-intro">${t(`Features that bring players back or help past hard levels, mostly for rewarded ads, plus the rules for every offer popup (7.1, 7.2), the Collection Event (7.5) and the Leaderboard (7.6).`,
+    `Tính năng kéo người chơi quay lại hoặc giúp qua màn khó, phần lớn đổi bằng quảng cáo có thưởng, cùng quy tắc cho mọi popup ưu đãi (7.1, 7.2), sự kiện Collection Event (7.5) và Bảng xếp hạng (7.6).`)}</p>`;
   B['limited-time-reward']=
     sys(nm('Limited Time Reward','Quà giới hạn thời gian'),
       lead(t(`A free gift claimed with a rewarded ad. Shows once per cycle, at the 1st Level Complete or new game session after the cooldown.`,`Quà miễn phí nhận bằng quảng cáo có thưởng. Hiện 1 lần mỗi chu kỳ, ở Level Complete hoặc phiên chơi mới đầu tiên sau khi hết cooldown.`))+
@@ -1432,6 +1593,314 @@ function view(l){
       [t('Ad fails or closed','Quảng cáo lỗi hoặc bị đóng'),t('No skip, stay on lose screen, not counted','Không bỏ qua, ở lại màn hình thua, không tính lượt'),t('Normal restart, not counted','Chơi lại bình thường, không tính lượt')]
     ],'wide')+
     `<p class="note">${t(`Limits reset each new day (device time). At the limit, the button or popup hides.`,`Giới hạn tính lại mỗi ngày mới (giờ thiết bị). Khi hết lượt, nút hoặc popup được ẩn.`)}</p>`;
+
+  /* 7.5 and 7.6: [score item] and [event item] are placeholders for this game's own items */
+  const verify=t('to verify','cần kiểm chứng');
+  const inf=`<span class="dash">(${verify})</span>`;
+  const CE=nm('Collection Event','Collection Event');
+  /* wide layout for 7.5 and 7.6: grows past the page width on large screens, unchanged on small ones */
+  const wideEnt=(html,cols)=>html.replace('<div class="ent sys">',`<div class="ent sys" style="width:max(100cqi,min(100vw - var(--rail-w) - 96px,1480px));margin-inline:calc((100cqi - max(100cqi,min(100vw - var(--rail-w) - 96px,1480px))) / 2)${cols?';grid-template-columns:'+cols:''}">`);
+  B['leaderboard']=wideEnt(
+    sys(nm('Leaderboard','Bảng xếp hạng'),
+      lead(t(`A 7-day ranking against a group of 50 players. The score comes from the [score items] the player defeats. At the end of a won level, [score items] defeated × the streak multiplier are added to the score. When the 7 days end, the final ranks decide the rewards. Benchmark: Meowdoku.`,
+        `Bảng xếp hạng 7 ngày, đấu trong nhóm 50 người chơi. Điểm đến từ số [vật phẩm tính điểm] người chơi tiêu diệt. Cuối mỗi màn thắng, số [vật phẩm tính điểm] đã diệt × hệ số streak được cộng vào điểm. Hết 7 ngày, thứ hạng cuối cùng quyết định phần thưởng. Tham khảo: Meowdoku.`))+
+      tiles([[t('7 days','7 ngày'),t('One round','Một vòng')],['×5',t('Max streak multiplier','Hệ số streak tối đa'),'hot'],['50',t('Players per group','Số người mỗi nhóm')],[t('Level 10','Màn 10'),t('Unlocks on Level Complete','Mở ở Level Complete')]])+
+      panel(t('Unlock','Mở khóa'),ul([
+        t(`The leaderboard unlocks on the Level Complete screen of level 10.`,`Bảng xếp hạng mở ở màn hình Level Complete của màn 10.`),
+        t(`[Score items] count for the score only after the leaderboard is unlocked.`,`[Vật phẩm tính điểm] chỉ được tính điểm sau khi đã mở Bảng xếp hạng.`)
+      ]))+
+      panel(t('Score','Điểm'),ul([
+        t(`A [score item] that needs several hits counts as 1 when it is cleared, not per hit.`,`[Vật phẩm tính điểm] cần nhiều lần đánh chỉ tính là 1 khi bị diệt, không tính theo từng lần đánh.`),
+        ph(`[A boss item, if the game has one, counts as 10 when it is cleared.]`,`[Vật phẩm trùm, nếu game có, tính là 10 khi bị diệt.]`),
+        t(`At the end of a won level: score added = [score items] defeated × the leaderboard streak multiplier.`,`Cuối màn thắng: điểm cộng thêm = số [vật phẩm tính điểm] đã diệt × hệ số streak của Bảng xếp hạng.`),
+        t(`The Level Complete popup shows the score earned in the level and updates the player's rank.`,`Popup Level Complete hiện số điểm nhận được trong màn và cập nhật thứ hạng của người chơi.`),
+        t(`Example: 120 [score items] at ×3 = 360 points.`,`Ví dụ: 120 [vật phẩm tính điểm] ở ×3 = 360 điểm.`),
+        t(`[Score items] count only on a win. Lose or quit: the [score items] of that attempt are lost.`,`[Vật phẩm tính điểm] chỉ được tính khi thắng. Thua hoặc thoát: mất số [vật phẩm tính điểm] của lượt đó.`)
+      ]))+
+      panel(t('The board','Bảng xếp hạng'),ul([
+        t(`Each group has 50 players. The board lists them by score, highest first.`,`Mỗi nhóm có 50 người chơi. Bảng xếp theo điểm, cao nhất ở trên.`),
+        t(`Each row: rank, avatar, name, score, online/offline status, and the reward of that rank.`,`Mỗi dòng: hạng, avatar, tên, điểm, trạng thái online/offline, và phần thưởng của hạng đó.`),
+        t(`<b>Online/offline:</b> the player's own row always shows online.`,`<b>Online/offline:</b> dòng của người chơi luôn hiện online.`),
+        t(`Each bot gets a random status (30% online) when the board or the Level Complete popup opens. It stays the same while the board is open.`,`Mỗi bot nhận trạng thái ngẫu nhiên (30% online) khi mở bảng hoặc popup Level Complete. Trạng thái giữ nguyên khi bảng đang mở.`),
+        ph(`[Avatar and name rules for the player and the bots.]`,`[Luật avatar và tên cho người chơi và bot.]`),
+        t(`The player's own row is highlighted and stays in view.`,`Dòng của người chơi được làm nổi bật và luôn hiện trên màn hình.`),
+        t(`Ties: the player who reached the score first ranks higher.`,`Bằng điểm: ai đạt số điểm đó trước thì xếp trên.`)
+      ]))+
+      panel(t('Streak multiplier','Hệ số streak'),
+        table(t('Leaderboard streak multiplier','Hệ số streak của Bảng xếp hạng'),[t('Wins in a row','Số màn thắng liên tiếp'),t('Multiplier','Hệ số')],[
+          ['1','×1'],['2','×2'],['3','×3'],['4','×4'],[t('5 or more','Từ 5 trở lên'),'×5 (max)']
+        ],'compact')+
+        ul([
+          t(`A loss or quitting the level resets the streak to ×1. A revive does not break it.`,`Thua hoặc thoát màn đưa streak về ×1. Hồi sinh không làm mất streak.`),
+          t(`The current multiplier shows on the home icon and on the level start popup.`,`Hệ số hiện tại hiện trên biểu tượng ở màn hình chính và trên popup bắt đầu màn.`),
+          t(`The streak resets when a new round starts.`,`Streak tính lại khi bắt đầu vòng mới.`),
+          t(`This streak is separate from the Collection Event streak (7.5). Each feature counts its own.`,`Streak này tách riêng với streak của Collection Event (mục 7.5). Mỗi tính năng tự đếm streak của mình.`)
+        ]))+
+      panel(t('Bots: goal and inputs','Bot: mục tiêu và đầu vào'),ul([
+        t(`The other 49 players in a group are bots. Their scores grow on their own so the board looks like real people playing.`,`49 người còn lại trong nhóm là bot. Điểm của bot tự tăng để bảng trông như người thật đang chơi.`),
+        t(`<b>Goal:</b> the player's reward depends on how often they play. More levels won per day = a higher rank.`,`<b>Mục tiêu:</b> phần thưởng của người chơi phụ thuộc vào tần suất chơi. Thắng nhiều màn mỗi ngày hơn = hạng cao hơn.`),
+        t(`<b>Average level:</b> 184 [score items], the average of levels 11–20 (160–220 [score items] each).`,`<b>Màn trung bình:</b> 184 [vật phẩm tính điểm], trung bình của màn 11–20 (mỗi màn 160–220 [vật phẩm tính điểm]).`),
+        t(`<b>Hidden target:</b> 20 levels won per day. A player who wins this many each day scores a little more than the top bots' best day, so they usually take rank 1. The player never sees this number.`,`<b>Target ẩn:</b> thắng 20 màn mỗi ngày. Người chơi đạt mức này mỗi ngày được điểm cao hơn một chút so với ngày tốt nhất của nhóm bot top, nên thường đứng hạng 1. Người chơi không thấy con số này.`),
+        t(`The daily point ranges below come from these two numbers and the earlier 7-day simulation, with the low end lowered.`,`Khoảng điểm mỗi ngày bên dưới được tính từ hai con số này và bản mô phỏng 7 ngày trước đó, có hạ thấp mức dưới.`),
+        t(`Bots do not react to the player: no catch-up, no slow-down. The player's own effort decides the rank.`,`Bot không phản ứng theo người chơi: không đuổi theo, không chậm lại. Công sức của người chơi quyết định thứ hạng.`)
+      ]))+
+      panel(t('Bot groups: points per day','Các nhóm bot: điểm mỗi ngày'),
+        table(t('Leaderboard bot groups','Các nhóm bot của Bảng xếp hạng'),[t('Group','Nhóm'),t('Bots','Số bot'),t('Points per day (range)','Điểm mỗi ngày (khoảng)'),t('7-day score (range)','Điểm 7 ngày (khoảng)')],[
+          [t('Top rivals','Đối thủ top'),'3','8,000–12,000','56k–84k'],
+          [t('Very active','Rất chăm'),'7','4,000–8,000','28k–56k'],
+          [t('Active','Chăm'),'10','1,500–4,000','10.5k–28k'],
+          [t('Casual','Bình thường'),'15','400–1,500','2.8k–10.5k'],
+          [t('Light','Ít chơi'),'10','50–200','350–1.4k'],
+          [t('Inactive','Không chơi'),'4','0','0']
+        ],'compact')+
+        ul([
+          t(`Old 7-day ranges (session model): top 67k–82k, very active 33k–54k, active 14k–27k, casual 4.4k–10k, light 0.6k–1.2k. The new low ends are about 15–40% lower.`,`Khoảng 7 ngày cũ (mô hình phiên chơi): top 67k–82k, rất chăm 33k–54k, chăm 14k–27k, bình thường 4,4k–10k, ít chơi 0,6k–1,2k. Mức dưới mới thấp hơn khoảng 15–40%.`),
+          t(`All bots in a group use the same range. Each day each bot rolls its own total, so bots in a group still end up apart.`,`Mọi bot trong một nhóm dùng chung khoảng điểm. Mỗi ngày mỗi bot tự random tổng điểm riêng, nên các bot trong nhóm vẫn cách nhau.`)
+        ]))+
+      panel(t('Bot score logic','Logic tăng điểm của bot'),ol([
+        t(`<b>Round start:</b> pick 49 bots from the Bot Data sheet (name and avatar), not used in the player's last round. ${P.bo1} them into the groups, so a name never means a fixed strength.`,`<b>Bắt đầu vòng:</b> chọn 49 bot từ sheet Bot Data (tên và avatar), không trùng với vòng trước của người chơi. Xáo ngẫu nhiên vào các nhóm, để một cái tên không gắn với một mức mạnh cố định.`),
+        t(`<b>Day total:</b> at the start of each day, each bot rolls its points for the day, at random inside its group's range.`,`<b>Tổng điểm ngày:</b> đầu mỗi ngày, mỗi bot random số điểm của ngày đó, trong khoảng điểm của nhóm.`),
+        t(`<b>6 updates per day:</b> each bot picks 6 update times for the day. Each time = an hour picked by the weight table below (local time) + a random minute.`,`<b>6 lần cập nhật mỗi ngày:</b> mỗi bot chọn 6 mốc cập nhật trong ngày. Mỗi mốc = một giờ chọn theo bảng trọng số bên dưới (giờ địa phương) + phút ngẫu nhiên.`),
+        t(`<b>Updates 1–5:</b> each adds day total ÷ 6 × random 0.5–1.5, never more than what is left of the day total.`,`<b>Lần 1–5:</b> mỗi lần cộng tổng điểm ngày ÷ 6 × ngẫu nhiên 0,5–1,5, không vượt quá phần còn lại của tổng điểm ngày.`),
+        t(`<b>Update 6 (last of the day):</b> adds all the points left, so the day ends exactly on the day total.`,`<b>Lần 6 (lần cuối trong ngày):</b> cộng toàn bộ số điểm còn lại, để cuối ngày điểm đúng bằng tổng điểm ngày.`),
+        t(`<b>Example:</b> a Very active bot rolls 6,000 for the day. Updates add 1,000 × 0.5–1.5 each: 1,300, 700, 1,200, 900, 1,100. The last update adds the 800 left.`,`<b>Ví dụ:</b> bot Rất chăm random được 6.000 điểm cho ngày. Mỗi lần cộng 1.000 × 0,5–1,5: 1.300, 700, 1.200, 900, 1.100. Lần cuối cộng 800 còn lại.`),
+        t(`<b>Day:</b> the round is split into 7 days of 24 h from the round start.`,`<b>Ngày:</b> vòng được chia thành 7 ngày, mỗi ngày 24 giờ tính từ lúc bắt đầu vòng.`),
+        t(`<b>Show:</b> a bot's score = the sum of its updates whose time has passed. Scores jump 6 times a day and stay still in between.`,`<b>Hiển thị:</b> điểm của bot = tổng các lần cập nhật đã tới giờ. Điểm nhảy 6 lần mỗi ngày và đứng yên giữa các lần.`),
+        t(`<b>Same result everywhere:</b> each bot has a seed for the round, so its updates are the same every time they are worked out, online or offline, after a restart too.`,`<b>Kết quả giống nhau mọi lúc:</b> mỗi bot có một seed cho cả vòng, nên các lần cập nhật luôn được tính ra giống nhau, online hay offline, kể cả sau khi mở lại game.`),
+        t(`<b>When the board changes:</b> bot scores are worked out when the board or the Level Complete popup opens. No timed refresh while the board is open.`,`<b>Khi nào bảng thay đổi:</b> điểm bot được tính khi mở bảng hoặc popup Level Complete. Không tự làm mới theo thời gian khi bảng đang mở.`)
+      ])+
+        table(t('Hour weights for picking update times','Trọng số giờ để chọn mốc cập nhật'),[t('Hours (local)','Giờ (địa phương)'),t('Weight','Trọng số')],[
+          ['00–05','0.3–1'],['06–08','1–2'],['09–11','1.5–2.5'],['12–13',t('2–2.5 (lunch)','2–2,5 (giờ trưa)')],['14–18','1.5–2'],['19–22',t('2.5–3.5 (evening peak)','2,5–3,5 (cao điểm tối)')],['23','2']
+        ],'compact')+
+        `<p class="note">${t('Exact weights per hour: 00 1, 01 0.5, 02–04 0.3, 05 0.5, 06 1, 07 2, 08 2.5, 09 2, 10–11 1.5, 12 2.5, 13 2, 14–16 1.5, 17 2, 18 2.5, 19 3, 20–21 3.5, 22 3, 23 2.','Trọng số chính xác theo giờ: 00 1, 01 0,5, 02–04 0,3, 05 0,5, 06 1, 07 2, 08 2,5, 09 2, 10–11 1,5, 12 2,5, 13 2, 14–16 1,5, 17 2, 18 2,5, 19 3, 20–21 3,5, 22 3, 23 2.')}</p>`)+
+      panel(t('What the player gets for how often they play','Người chơi nhận gì theo tần suất chơi'),
+        table(t('Player levels won per day and rank','Số màn thắng mỗi ngày của người chơi và thứ hạng'),[t('Levels won per day','Số màn thắng mỗi ngày'),t('Usual rank','Hạng thường đạt'),t('Usual reward','Phần thưởng thường nhận')],[
+          ['1','~36',t('50 coins','50 xu')],
+          ['3','~21',t('50–150 coins','50–150 xu')],
+          ['5–8','~11–12',t('150 coins','150 xu')],
+          ['10','~6',t('300 coins','300 xu')],
+          ['12','~4',t('300 coins','300 xu')],
+          ['15','~4',t('Top 3 42%, rank 1 27%','Top 3 42%, hạng 1 27%')],
+          ['18','1',t('Top 3 84%, rank 1 71%','Top 3 84%, hạng 1 71%')],
+          [t('20 (target)','20 (target)'),'1',t('Top 3 95%, rank 1 89%','Top 3 95%, hạng 1 89%')],
+          ['22','1',t('Rank 1 97%','Hạng 1 97%')]
+        ],'compact')+
+        ul([
+          t(`From 400 simulated rounds per row, with the new bot logic and the player winning 80% of attempts (player score keeps the streak rule).`,`Từ 400 vòng mô phỏng cho mỗi dòng, theo logic bot mới, người chơi thắng 80% số lượt (điểm người chơi vẫn theo luật streak).`)+' '+inf,
+          t(`Rank 1 is now easier at the target than before (89% vs 53%), because a bot's 7 daily rolls average out. To make it harder, raise the Top rivals range.`,`Hạng 1 ở mức target giờ dễ hơn trước (89% so với 53%), vì 7 lần random theo ngày của bot bù trừ nhau. Muốn khó hơn, nâng khoảng điểm của nhóm Đối thủ top.`)
+        ]))+
+      panel(t('Rewards by rank at round end','Phần thưởng theo hạng khi hết vòng'),
+        table(t('Leaderboard rewards','Phần thưởng Bảng xếp hạng'),[t('Rank','Hạng'),t('Coins','Xu'),t('Boosters','Booster')],[
+          ['1','1,500',t(`5 ${P.bo1} + 5 ${P.bo2} + 5 ${P.bo3}`,`5 ${P.bo1} + 5 ${P.bo2} + 5 ${P.bo3}`)],
+          ['2','1,000',t(`3 ${P.bo1} + 3 ${P.bo2} + 3 ${P.bo3}`,`3 ${P.bo1} + 3 ${P.bo2} + 3 ${P.bo3}`)],
+          ['3','600',t(`1 ${P.bo1} + 1 ${P.bo2} + 1 ${P.bo3}`,`1 ${P.bo1} + 1 ${P.bo2} + 1 ${P.bo3}`)],
+          ['4–10','300',dash],
+          ['11–20','150',dash],
+          ['21–50','50',dash]
+        ],'compact')+
+        ul([
+          t(`When the 7-day timer reaches 0, the ranking is locked.`,`Khi timer 7 ngày về 0, bảng xếp hạng được chốt.`),
+          t(`<b>Player in a level:</b> they finish the level and claim its reward as usual. Then the game takes them Home, shows the leaderboard reward screen and starts a new round.`,`<b>Người chơi đang trong màn:</b> chơi xong và nhận thưởng của màn như bình thường. Sau đó game đưa về màn hình chính, hiện màn hình nhận thưởng Bảng xếp hạng và bắt đầu vòng mới.`),
+          t(`<b>Player not in the game:</b> the next time they open the game after the timer ends, the leaderboard reward screen shows, then a new round starts.`,`<b>Người chơi không trong game:</b> lần mở game tiếp theo sau khi hết giờ, màn hình nhận thưởng Bảng xếp hạng hiện ra, sau đó bắt đầu vòng mới.`),
+          t(`A player with 0 points in the round gets no reward.`,`Người chơi có 0 điểm trong vòng thì không nhận thưởng.`),
+          t(`How the amounts were set: a level win gives 40 coins and one booster costs 300–500 coins (5). Ranks 21–50 get about 1 level win. Ranks 1–3 get every booster type: 5, 3 and 1 of each.`,`Cách đặt số: thắng 1 màn được 40 xu, 1 booster giá 300–500 xu (mục 5). Hạng 21–50 nhận khoảng bằng 1 màn thắng. Hạng 1–3 nhận đủ các loại booster: mỗi loại 5, 3 và 1 cái.`)
+        ]))+
+      panel(t('Screens','Màn hình'),ul([
+        t(`<b>Home icon:</b> a podium with the round countdown, the current streak multiplier and a red badge. Tap to open the board.`,`<b>Biểu tượng ở màn hình chính:</b> bục xếp hạng kèm đồng hồ đếm ngược của vòng, hệ số streak hiện tại và chấm đỏ. Chạm để mở bảng.`),
+        t(`<b>Board:</b> title, round countdown, ranking list of 50, and a “Play” button that starts the next level.`,`<b>Bảng:</b> tiêu đề, đồng hồ đếm ngược, danh sách xếp hạng 50 người, và nút “Chơi” để vào màn tiếp theo.`),
+        t(`<b>Info (i):</b> how it works in 3 pictures: defeat [score items] → win in a row for up to ×5 → top the board for coins and boosters.`,`<b>Thông tin (i):</b> cách chơi bằng 3 hình: diệt [vật phẩm tính điểm] → thắng liên tiếp để nhân tới ×5 → lên top để nhận xu và booster.`),
+        t(`<b>Level Complete popup:</b> the score earned in the level and the player's updated rank. The Collection Event bar (7.5) updates right after.`,`<b>Popup Level Complete:</b> số điểm nhận được trong màn và thứ hạng mới của người chơi. Ngay sau đó thanh Collection Event (mục 7.5) cập nhật.`),
+        t(`<b>Reward screen (Home):</b> final rank and the reward, with a “Claim” button. After the claim, the new round starts.`,`<b>Màn hình nhận thưởng (màn hình chính):</b> hạng cuối cùng và phần thưởng, kèm nút “Nhận”. Nhận xong thì vòng mới bắt đầu.`),
+        t(`<b>Order on the Level Complete popup:</b> the Leaderboard score and rank update first, then the Collection Event (7.5) [event items] and progress bar.`,`<b>Thứ tự ở popup Level Complete:</b> điểm và hạng Bảng xếp hạng cập nhật trước, sau đó tới [vật phẩm sự kiện] và thanh tiến độ của Collection Event (mục 7.5).`)
+      ]))+
+      kv([
+        [t('Round reset','Bắt đầu vòng mới'),t(`Every 7 days. Rewards are given when the round ends, then scores and the streak reset and the game starts a new leaderboard with a new group of 50 players for the next 7 days. Reset time and group matching: TBD.`,`Mỗi 7 ngày. Thưởng được trao khi hết vòng, sau đó điểm và streak về 0, game mở bảng xếp hạng mới và ghép nhóm 50 người chơi mới cho 7 ngày tiếp theo. Giờ reset và cách ghép nhóm: TBD.`)],
+        [t('Numbers','Con số'),t(`Unlock level, round length, group size, max multiplier and rewards per rank are remote config (5).`,`Màn mở khóa, độ dài vòng, số người mỗi nhóm, hệ số tối đa và thưởng mỗi hạng nằm trong cấu hình từ xa (mục 5).`)]
+      ]),'',
+      `<div id="lbSim" style="position:sticky;top:calc(var(--bar-h) + 16px);margin-top:14px;font-size:.84rem;line-height:1.45">
+        <p style="margin:0 0 6px;font-weight:700">${t('7-day simulator','Mô phỏng 7 ngày')}</p>
+        <p style="margin:0 0 8px;color:var(--muted)">${t('49 bots and the player. A bot step = one of its 6 daily updates. A player step = one won level.','49 bot và người chơi. Mỗi bậc của bot = một trong 6 lần cập nhật mỗi ngày. Mỗi bậc của người chơi = một màn thắng.')}</p>
+        <label style="display:block">${t('Player wins per day','Số màn thắng/ngày')}: <b id="lbsW">20</b><input type="range" id="lbsWin" min="0" max="30" step="1" value="20" style="display:block;width:100%"></label>
+        <label style="display:block;margin-top:4px">${t('Time','Thời gian')}: <b id="lbsT"></b><input type="range" id="lbsTime" min="0" max="168" step="0.25" value="168" style="display:block;width:100%"></label>
+        <div style="display:flex;gap:6px;margin:8px 0">
+          <button type="button" class="gbtn primary" id="lbsPlay" style="flex:1;white-space:nowrap;padding:6px 8px;min-height:34px;font-size:.84rem">${t('Play 7 days','Chạy 7 ngày')}</button>
+          <button type="button" class="gbtn" id="lbsNew" style="flex:1;padding:6px 8px;min-height:34px;font-size:.84rem">${t('New round','Vòng mới')}</button>
+        </div>
+        <div id="lbsChart"></div>
+        <p id="lbsLegend" style="font-size:.74rem;color:var(--muted);margin:4px 0 8px"></p>
+        <p id="lbsRes" style="margin:0 0 8px"></p>
+        <div id="lbsBoard"></div>
+        <p style="margin:8px 0 0;font-size:.74rem;color:var(--muted)">${t('Sample names. The player wins 80% of attempts.','Tên bot là mẫu. Người chơi thắng 80% số lượt.')}</p>
+      </div>`),'minmax(300px,32%) minmax(0,1fr)');
+
+  B['collection-event']=wideEnt(
+    sys(CE,
+      lead(t(`A timed event for each player. It starts on its own once the player completes level 18. It has a track of 20 milestones. Each milestone asks for an amount of [event items] of one color and holds one reward. There are 3 milestone sets: Easy, Medium and Hard. Harder sets ask for more [event items] and give more. Win in a row to multiply the [event items], up to ×5. This streak is separate from the leaderboard streak.`,
+        `Sự kiện có thời hạn, riêng cho từng người chơi. Sự kiện tự bắt đầu khi người chơi hoàn thành màn 18. Gồm 20 mốc. Mỗi mốc yêu cầu thu một số [vật phẩm sự kiện] của một màu và có một phần thưởng. Có 3 bộ mốc: Dễ, Trung bình và Khó. Bộ càng khó thì cần nhiều [vật phẩm sự kiện] hơn và thưởng nhiều hơn. Thắng liên tiếp để nhân số [vật phẩm sự kiện], tối đa ×5. Streak này tách riêng với streak của Bảng xếp hạng.`))+
+      tiles([[t('Level 18','Màn 18'),t('Starts the first event','Mở sự kiện đầu tiên')],[t('72 h','72 giờ'),t('Event length','Thời gian sự kiện')],[t('24 h','24 giờ'),t('Cooldown before the next event','Nghỉ trước sự kiện mới')],[t('3 sets','3 bộ'),t('Easy · Medium · Hard','Dễ · Trung bình · Khó'),'hot']])+
+      panel(t('Start and cooldown','Bắt đầu và thời gian nghỉ'),ul([
+        t(`No remote trigger. The first event starts on its own when the player completes level 18.`,`Không bật từ xa. Sự kiện đầu tiên tự bắt đầu khi người chơi hoàn thành màn 18.`),
+        t(`Each player has their own 72 h timer, from the moment their event starts.`,`Mỗi người chơi có timer 72 giờ riêng, tính từ lúc sự kiện của họ bắt đầu.`),
+        t(`When the timer ends, the event closes and a 24 h cooldown starts. During the cooldown the icon shows the time until the next event.`,`Hết timer, sự kiện đóng và bắt đầu 24 giờ nghỉ. Trong thời gian nghỉ, biểu tượng hiện thời gian tới sự kiện mới.`),
+        t(`After the cooldown, a new event starts with a milestone set picked by the rule below. Progress, rewards and the streak start from zero.`,`Hết thời gian nghỉ, sự kiện mới bắt đầu với bộ mốc được chọn theo quy tắc bên dưới. Tiến độ, phần thưởng và streak tính lại từ đầu.`),
+        t(`Finishing all 20 milestones early does not start the cooldown early. The player waits for the 72 h timer to end.`,`Hoàn thành cả 20 mốc sớm không làm thời gian nghỉ bắt đầu sớm. Người chơi chờ tới khi timer 72 giờ kết thúc.`)
+      ]))+
+      panel(t('Picking the milestone set','Chọn bộ mốc'),
+        table(t('Milestone set rule','Quy tắc chọn bộ mốc'),[t('Event','Sự kiện'),t('Last event progress','Tiến độ sự kiện trước'),t('Set (random, equal chance)','Bộ mốc (ngẫu nhiên, tỉ lệ bằng nhau)')],[
+          [t('First event','Sự kiện đầu tiên'),dash,t('Always Easy','Luôn là Dễ')],
+          [t('Next events','Các sự kiện sau'),t('Under 50% (0–9 milestones)','Dưới 50% (0–9 mốc)'),t('Easy or Medium','Dễ hoặc Trung bình')],
+          [t('Next events','Các sự kiện sau'),t('50% or more (10–20 milestones)','Từ 50% trở lên (10–20 mốc)'),t('Medium or Hard','Trung bình hoặc Khó')]
+        ],'compact')+
+        ul([
+          t(`Progress = milestones filled in the last event ÷ 20.`,`Tiến độ = số mốc đã làm đầy ở sự kiện trước ÷ 20.`),
+          t(`Exactly 50% (10 milestones) counts in the upper group.`,`Đúng 50% (10 mốc) tính vào nhóm trên.`),
+          t(`A player who did not play the last event has 0% and gets Easy or Medium.`,`Người chơi không chơi sự kiện trước có tiến độ 0% và nhận Dễ hoặc Trung bình.`),
+          t(`The set is picked when the event starts and does not change during the event.`,`Bộ mốc được chọn khi sự kiện bắt đầu và không đổi trong suốt sự kiện.`)
+        ]))+
+      panel(t('Milestones: collect [event items]','Các mốc: thu thập [vật phẩm sự kiện]'),ul([
+        t(`The track has 20 milestones. Only 1 milestone is active at a time. Each one has 1 [event items] color, a [event items] count and 1 reward.`,`Thanh tiến độ có 20 mốc. Mỗi lúc chỉ có 1 mốc đang chạy. Mỗi mốc có 1 màu [vật phẩm sự kiện], số [vật phẩm sự kiện] cần thu và 1 phần thưởng.`),
+        t(`Every [event item] of the active milestone's color the player clears on the board counts as 1.`,`Mỗi [vật phẩm sự kiện] cùng màu với mốc đang chạy mà người chơi dọn trên bàn tính là 1.`),
+        t(`[Event items] freed from ${P.el1} count when they are cleared.`,`[Vật phẩm sự kiện] thoát khỏi ${P.el1} được tính khi được dọn.`),
+        t(`In the level, each cleared [event item] of that color flies a small icon to a counter under the HUD.`,`Trong màn, mỗi [vật phẩm sự kiện] màu đó được dọn bay một biểu tượng nhỏ tới bộ đếm dưới HUD.`),
+        t(`[Event items] is only added when the level is won. Lose or quit: the [event items] from that attempt is lost.`,`[Vật phẩm sự kiện] chỉ được cộng khi thắng màn. Thua hoặc thoát: mất số [vật phẩm sự kiện] của lượt đó.`),
+        t(`On the Level Complete popup, right after the Leaderboard update (7.6), the game adds the [event items] collected and fills the progress bar.`,`Ở popup Level Complete, ngay sau khi Bảng xếp hạng (mục 7.6) cập nhật, game cộng số [vật phẩm sự kiện] thu được và cập nhật thanh tiến độ.`),
+        t(`Two milestones in a row never have the same color. [Event items] over the milestone's count is lost.`,`Hai mốc liền nhau không bao giờ cùng màu. [Vật phẩm sự kiện] dư so với yêu cầu bị mất.`)
+      ]))+
+      panel(t('Streak multiplier','Hệ số streak'),
+        table(t('Streak multiplier','Hệ số streak'),[t('Wins in a row','Số màn thắng liên tiếp'),t('Multiplier','Hệ số')],[
+          ['1','×1'],['2','×2'],['3','×3'],['4','×4'],[t('5 or more','Từ 5 trở lên'),'×5 (max)']
+        ],'compact')+
+        ul([
+          t(`[Event items] added on a win = [event items] collected in the level × the multiplier.`,`[Vật phẩm sự kiện] cộng khi thắng = số [vật phẩm sự kiện] thu trong màn × hệ số.`),
+          t(`Example: the player collects 15 [event items] in a level with a ×2 win streak. They get 15 × 2 = 30 [event items].`,`Ví dụ: người chơi thu 15 [vật phẩm sự kiện] trong màn, đang có streak ×2. Người chơi nhận 15 × 2 = 30 [vật phẩm sự kiện].`),
+          t(`A loss or quitting the level resets the streak to ×1. A revive does not break it.`,`Thua hoặc thoát màn đưa streak về ×1. Hồi sinh không làm mất streak.`),
+          t(`The current multiplier shows on the event icon and on the level start popup.`,`Hệ số hiện tại hiện trên biểu tượng sự kiện và trên popup bắt đầu màn.`),
+          t(`The streak resets when a new event starts.`,`Streak tính lại khi bắt đầu sự kiện mới.`)
+        ]))+
+      panel(t('Balance intention','Ý đồ cân bằng'),
+        ul([
+          t(`Goal: everyone who plays during the event gets a few rewards; only players who keep a win streak finish all 20.`,`Mục tiêu: ai chơi trong thời gian sự kiện cũng nhận được vài phần quà; chỉ người giữ được chuỗi thắng mới về đích cả 20 mốc.`),
+          t(`<b>Easy:</b> about 60% of Medium's [event items] for about half its rewards. A safe first event and a way back for players who fell behind.`,`<b>Dễ:</b> khoảng 60% số [vật phẩm sự kiện] của Trung bình, phần thưởng khoảng một nửa. Sự kiện đầu an toàn, và đường quay lại cho người chơi bị tụt lại.`),
+          t(`<b>Medium:</b> the base set.`,`<b>Trung bình:</b> bộ chuẩn.`),
+          t(`<b>Hard:</b> about 1.6× Medium's [event items] for about 1.7× its rewards. The best reward per [event items], for players who finished half or more last time.`,`<b>Khó:</b> khoảng 1,6 lần số [vật phẩm sự kiện] của Trung bình, phần thưởng khoảng 1,7 lần. Giá trị trên mỗi [vật phẩm sự kiện] cao nhất, cho người chơi đã hoàn thành từ một nửa trở lên ở lần trước.`),
+          t(`Assumption: about 15 [event items] of one color per won level at ×1 (1 color out of 4 on the board).`,`Giả định: khoảng 15 [vật phẩm sự kiện] của một màu mỗi màn thắng ở ×1 (1 trong 4 màu trên bàn).`)+' '+inf,
+          t(`4 phases of 5 milestones in every set. Every 5th milestone (★) is a peak reward, worth about as much as the 4 before it, so the player always sees a big goal close by.`,`Mỗi bộ có 4 giai đoạn, mỗi giai đoạn 5 mốc. Mỗi mốc thứ 5 (★) là phần thưởng đỉnh, giá trị gần bằng 4 mốc trước cộng lại, để người chơi luôn thấy một mục tiêu lớn ở gần.`),
+          t(`Coin values used: 1 win = 40 coins; ${P.bo1} ≈ 300, ${P.bo2} ≈ 400, ${P.bo3} ≈ 500 coins each (3 for 900 / 1,200 / 1,500 in the shop, see 5).`,`Giá trị quy đổi: 1 màn thắng = 40 xu; ${P.bo1} ≈ 300, ${P.bo2} ≈ 400, ${P.bo3} ≈ 500 xu mỗi cái (cửa hàng bán 3 cái giá 900 / 1.200 / 1.500, xem mục 5).`)
+        ])+
+        table(t('Collection Event phases','Các giai đoạn Collection Event'),[t('Phase','Giai đoạn'),t('Milestones','Mốc'),t('Total [event items]: Easy / Medium / Hard','Tổng [vật phẩm sự kiện]: Dễ / Trung bình / Khó'),t('Intention','Ý đồ')],[
+          [t('Hook','Mồi'),'1–5','60 / 100 / 160',t('Fast first claims. Teach claim and streak. Peak: unlimited lives.','Nhận thưởng nhanh. Dạy cách nhận thưởng và streak. Đỉnh: tim vô hạn.')],
+          [t('Habit','Thói quen'),'6–10','190 / 340 / 530',t('Bring the player back each day. Milestone 10 = the 50% line for the next set.','Kéo người chơi quay lại mỗi ngày. Mốc 10 = vạch 50% để chọn bộ mốc sau.')],
+          [t('Push','Bứt tốc'),'11–15','395 / 700 / 1,080',t('Make the streak matter. Bigger boosters and longer lives.','Làm streak có giá trị. Booster nhiều hơn, tim vô hạn lâu hơn.')],
+          [t('Chase','Về đích'),'16–20','675 / 1,150 / 1,820',t('Long goal for the top players. Peak: chest.','Mục tiêu dài cho người chơi giỏi. Đỉnh: rương.')]
+        ],'compact')+
+        table(t('Collection Event set totals','Tổng thưởng của từng bộ'),[t('Set','Bộ'),t('[Event items]','[Vật phẩm sự kiện]'),t('Coins','Xu'),t('Boosters','Booster'),t('Unlimited lives','Tim vô hạn'),t('Value in coins','Giá trị quy ra xu')],[
+          [t('Easy','Dễ'),'675','2,480',`5 ${P.bo1}, 4 ${P.bo2}, 3 ${P.bo3}`,t('1 h 45 min','1 giờ 45 phút'),'≈ 7,100'],
+          [t('Medium','Trung bình'),'1,150','4,850',`10 ${P.bo1}, 8 ${P.bo2}, 7 ${P.bo3}`,t('3 h 30 min','3 giờ 30 phút'),'≈ 14,600'],
+          [t('Hard','Khó'),'1,820','9,100',`16 ${P.bo1}, 14 ${P.bo2}, 10 ${P.bo3}`,t('6 h','6 giờ'),'≈ 24,500']
+        ],'compact'))+
+      panel(t('Milestones & rewards','Các mốc & phần thưởng'),
+        `<p>${t('Each set has its own milestones: its own color, [event items] count and reward at every step. Pick a set to see its list.','Mỗi bộ có các mốc riêng: màu, số [vật phẩm sự kiện] và phần thưởng riêng ở từng mốc. Chọn một bộ để xem danh sách.')}</p>`+
+        `<div class="gctl" role="group" aria-label="${t('Milestone set','Bộ mốc')}" style="margin:0 0 12px">${[['easy',t('Easy','Dễ')],['medium',t('Medium','Trung bình')],['hard',t('Hard','Khó')]].map(([k,l])=>`<button type="button" class="gbtn" data-ce-set="${k}" aria-pressed="false">${l}</button>`).join('')}</div>`+
+        `<div data-ce-list="easy">`+
+        table(t('Easy set milestones','Các mốc bộ Dễ'),[t('Milestone','Mốc'),t('Easy: [event items] needed','Dễ: [vật phẩm sự kiện] cần'),t('Total','Cộng dồn'),t('Reward','Phần thưởng')],[
+          ['1',t('yellow × 5','vàng × 5'),'5',t(`30 coins`,`30 xu`)],
+          ['2',t('red × 10','đỏ × 10'),'15',t(`1 ${P.bo1}`,`1 ${P.bo1}`)],
+          ['3',t('blue × 10','xanh × 10'),'25',t(`50 coins`,`50 xu`)],
+          ['4',t('purple × 15','tím × 15'),'40',t(`75 coins`,`75 xu`)],
+          ['5',t('blue × 20','xanh × 20'),'60',t(`★ 15 min unlimited lives + 100 coins`,`★ 15 phút tim vô hạn + 100 xu`)],
+          ['6',t('red × 20','đỏ × 20'),'80',t(`75 coins`,`75 xu`)],
+          ['7',t('yellow × 25','vàng × 25'),'105',t(`1 ${P.bo2}`,`1 ${P.bo2}`)],
+          ['8',t('blue × 25','xanh × 25'),'130',t(`100 coins`,`100 xu`)],
+          ['9',t('red × 30','đỏ × 30'),'160',t(`1 ${P.bo1}`,`1 ${P.bo1}`)],
+          ['10',t('purple × 30','tím × 30'),'190',t(`★ 1 ${P.bo3} + 150 coins`,`★ 1 ${P.bo3} + 150 xu`)],
+          ['11',t('red × 35','đỏ × 35'),'225',t(`150 coins`,`150 xu`)],
+          ['12',t('blue × 40','xanh × 40'),'265',t(`1 ${P.bo1}`,`1 ${P.bo1}`)],
+          ['13',t('yellow × 40','vàng × 40'),'305',t(`30 min unlimited lives`,`30 phút tim vô hạn`)],
+          ['14',t('purple × 45','tím × 45'),'350',t(`1 ${P.bo2}`,`1 ${P.bo2}`)],
+          ['15',t('red × 45','đỏ × 45'),'395',t(`★ 1 ${P.bo3} + 250 coins`,`★ 1 ${P.bo3} + 250 xu`)],
+          ['16',t('yellow × 50','vàng × 50'),'445',t(`200 coins`,`200 xu`)],
+          ['17',t('blue × 55','xanh × 55'),'500',t(`1 ${P.bo1} + 1 ${P.bo2}`,`1 ${P.bo1} + 1 ${P.bo2}`)],
+          ['18',t('purple × 55','tím × 55'),'555',t(`1 h unlimited lives`,`1 giờ tim vô hạn`)],
+          ['19',t('yellow × 60','vàng × 60'),'615',t(`300 coins`,`300 xu`)],
+          ['20',t('purple × 60','tím × 60'),'675',t(`★ Chest: 1,000 coins + 1 of each booster`,`★ Rương: 1.000 xu + mỗi loại booster 1 cái`)]
+        ],'compact')+`</div>`+
+        `<div data-ce-list="medium">`+
+        table(t('Medium set milestones','Các mốc bộ Trung bình'),[t('Milestone','Mốc'),t('Medium: [event items] needed','Trung bình: [vật phẩm sự kiện] cần'),t('Total','Cộng dồn'),t('Reward','Phần thưởng')],[
+          ['1',t('red × 10','đỏ × 10'),'10',t(`50 coins`,`50 xu`)],
+          ['2',t('yellow × 15','vàng × 15'),'25',t(`1 ${P.bo1}`,`1 ${P.bo1}`)],
+          ['3',t('purple × 20','tím × 20'),'45',t(`100 coins`,`100 xu`)],
+          ['4',t('red × 25','đỏ × 25'),'70',t(`1 ${P.bo2}`,`1 ${P.bo2}`)],
+          ['5',t('purple × 30','tím × 30'),'100',t(`★ 30 min unlimited lives + 200 coins`,`★ 30 phút tim vô hạn + 200 xu`)],
+          ['6',t('blue × 40','xanh × 40'),'140',t(`150 coins`,`150 xu`)],
+          ['7',t('purple × 45','tím × 45'),'185',t(`1 ${P.bo1}`,`1 ${P.bo1}`)],
+          ['8',t('yellow × 50','vàng × 50'),'235',t(`1 ${P.bo3}`,`1 ${P.bo3}`)],
+          ['9',t('purple × 50','tím × 50'),'285',t(`250 coins`,`250 xu`)],
+          ['10',t('yellow × 55','vàng × 55'),'340',t(`★ 1 ${P.bo1} + 1 ${P.bo2} + 1 ${P.bo3} + 300 coins`,`★ 1 ${P.bo1} + 1 ${P.bo2} + 1 ${P.bo3} + 300 xu`)],
+          ['11',t('blue × 65','xanh × 65'),'405',t(`300 coins`,`300 xu`)],
+          ['12',t('red × 70','đỏ × 70'),'475',t(`2 ${P.bo1}`,`2 ${P.bo1}`)],
+          ['13',t('purple × 70','tím × 70'),'545',t(`1 h unlimited lives`,`1 giờ tim vô hạn`)],
+          ['14',t('blue × 75','xanh × 75'),'620',t(`2 ${P.bo2}`,`2 ${P.bo2}`)],
+          ['15',t('yellow × 80','vàng × 80'),'700',t(`★ 2 ${P.bo3} + 500 coins`,`★ 2 ${P.bo3} + 500 xu`)],
+          ['16',t('blue × 85','xanh × 85'),'785',t(`400 coins`,`400 xu`)],
+          ['17',t('yellow × 90','vàng × 90'),'875',t(`2 ${P.bo1} + 1 ${P.bo2}`,`2 ${P.bo1} + 1 ${P.bo2}`)],
+          ['18',t('red × 90','đỏ × 90'),'965',t(`2 h unlimited lives`,`2 giờ tim vô hạn`)],
+          ['19',t('blue × 90','xanh × 90'),'1,055',t(`600 coins`,`600 xu`)],
+          ['20',t('red × 95','đỏ × 95'),'1,150',t(`★ Grand chest: 2,000 coins + 3 of each booster`,`★ Rương lớn: 2.000 xu + mỗi loại booster 3 cái`)]
+        ],'compact')+`</div>`+
+        `<div data-ce-list="hard">`+
+        table(t('Hard set milestones','Các mốc bộ Khó'),[t('Milestone','Mốc'),t('Hard: [event items] needed','Khó: [vật phẩm sự kiện] cần'),t('Total','Cộng dồn'),t('Reward','Phần thưởng')],[
+          ['1',t('blue × 15','xanh × 15'),'15',t(`100 coins`,`100 xu`)],
+          ['2',t('purple × 25','tím × 25'),'40',t(`1 ${P.bo1}`,`1 ${P.bo1}`)],
+          ['3',t('yellow × 30','vàng × 30'),'70',t(`1 ${P.bo2}`,`1 ${P.bo2}`)],
+          ['4',t('blue × 40','xanh × 40'),'110',t(`200 coins`,`200 xu`)],
+          ['5',t('red × 50','đỏ × 50'),'160',t(`★ 1 h unlimited lives + 400 coins`,`★ 1 giờ tim vô hạn + 400 xu`)],
+          ['6',t('yellow × 60','vàng × 60'),'220',t(`300 coins`,`300 xu`)],
+          ['7',t('blue × 70','xanh × 70'),'290',t(`2 ${P.bo1}`,`2 ${P.bo1}`)],
+          ['8',t('red × 75','đỏ × 75'),'365',t(`1 ${P.bo3}`,`1 ${P.bo3}`)],
+          ['9',t('blue × 80','xanh × 80'),'445',t(`400 coins`,`400 xu`)],
+          ['10',t('red × 85','đỏ × 85'),'530',t(`★ 2 of each booster + 500 coins`,`★ mỗi loại booster 2 cái + 500 xu`)],
+          ['11',t('yellow × 100','vàng × 100'),'630',t(`500 coins`,`500 xu`)],
+          ['12',t('purple × 105','tím × 105'),'735',t(`2 ${P.bo2}`,`2 ${P.bo2}`)],
+          ['13',t('red × 110','đỏ × 110'),'845',t(`2 h unlimited lives`,`2 giờ tim vô hạn`)],
+          ['14',t('yellow × 115','vàng × 115'),'960',t(`2 ${P.bo3}`,`2 ${P.bo3}`)],
+          ['15',t('purple × 120','tím × 120'),'1,080',t(`★ 3 ${P.bo1} + 2 ${P.bo2} + 1,000 coins`,`★ 3 ${P.bo1} + 2 ${P.bo2} + 1.000 xu`)],
+          ['16',t('red × 140','đỏ × 140'),'1,220',t(`700 coins`,`700 xu`)],
+          ['17',t('purple × 145','tím × 145'),'1,365',t(`3 ${P.bo1} + 2 ${P.bo2}`,`3 ${P.bo1} + 2 ${P.bo2}`)],
+          ['18',t('yellow × 150','vàng × 150'),'1,515',t(`3 h unlimited lives`,`3 giờ tim vô hạn`)],
+          ['19',t('purple × 150','tím × 150'),'1,665',t(`1,000 coins`,`1.000 xu`)],
+          ['20',t('blue × 155','xanh × 155'),'1,820',t(`★ Grand chest: 4,000 coins + 5 of each booster`,`★ Rương lớn: 4.000 xu + mỗi loại booster 5 cái`)]
+        ],'compact')+`</div>`+
+        ul([
+          t(`Each set has its own color order. Each color appears 5 times per set, never twice in a row. At the same milestone number, the 3 sets always ask for different colors.`,`Mỗi bộ có thứ tự màu riêng. Mỗi màu xuất hiện 5 lần trong một bộ, không bao giờ 2 lần liền nhau. Ở cùng một số mốc, 3 bộ luôn yêu cầu màu khác nhau.`),
+          t(`[Event items] needed grows fast in the Hook phase, then slowly. The last 5 milestones stay close together so the end does not feel like a wall.`,`Số [vật phẩm sự kiện] cần tăng nhanh ở giai đoạn Mồi, sau đó tăng chậm. 5 mốc cuối gần nhau để đoạn cuối không thành bức tường.`)
+        ]))+
+      panel(t('Claim and next milestone','Nhận thưởng và sang mốc tiếp theo'),ul([
+        t(`When a milestone is full, the game moves on to the next milestone at once, with a new color.`,`Khi mốc đầy, game tự chuyển ngay sang mốc tiếp theo, với màu mới.`),
+        t(`The full milestone's reward shows a “Claim” button on the event screen. The player can claim it any time while the event runs.`,`Phần thưởng của mốc đã đầy hiện nút “Nhận” ở màn hình sự kiện. Người chơi có thể nhận bất cứ lúc nào trong thời gian sự kiện.`),
+        t(`Several rewards can wait to be claimed at the same time. Claimed ones show a check.`,`Nhiều phần thưởng có thể cùng chờ nhận. Mốc đã nhận hiện dấu tích.`),
+        t(`A reward not claimed when the event ends is given in the end popup.`,`Phần thưởng chưa nhận khi sự kiện kết thúc sẽ được trao trong popup kết thúc.`),
+        t(`After milestone 20 the event is done. The icon shows a check until the 72 h timer ends.`,`Sau mốc 20, sự kiện hoàn thành. Biểu tượng hiện dấu tích tới khi hết timer 72 giờ.`)
+      ]))+
+      panel(t('Event popup (Collection Event)','Popup sự kiện (Collection Event)'),ul([
+        t(`<b>Top bar:</b> info (i) and close (X) buttons.`,`<b>Thanh trên:</b> nút thông tin (i) và nút đóng (X).`),
+        t(`<b>Progress bar:</b> the [event items] icon in the active color, the count (for example 6/25) and the milestone's reward at the end.`,`<b>Thanh tiến độ:</b> biểu tượng [vật phẩm sự kiện] màu đang cần, số đếm (ví dụ 6/25) và phần thưởng của mốc ở cuối thanh.`),
+        t(`<b>Streak bar:</b> ×1 to ×5. The current multiplier is highlighted.`,`<b>Thanh streak:</b> ×1 tới ×5. Hệ số hiện tại được làm nổi bật.`),
+        t(`<b>Milestone list:</b> numbered milestones on a vertical track, each with its reward card. Claimed ones show a check. The active one glows. The list scrolls to the active milestone.`,`<b>Danh sách mốc:</b> các mốc đánh số trên một đường dọc, mỗi mốc có thẻ phần thưởng. Mốc đã nhận hiện dấu tích. Mốc đang chạy phát sáng. Danh sách tự cuộn tới mốc đang chạy.`)
+      ]))+
+      panel(t('Event flow','Luồng sự kiện'),
+        table(t('Collection Event cycle','Chu kỳ Collection Event'),[t('State','Trạng thái'),t('Player sees','Người chơi thấy'),t('Next','Tiếp theo')],[
+          [t('Locked','Chưa mở'),t('Nothing','Không có gì'),t('Level 18 completed → Start (Easy set)','Hoàn thành màn 18 → Bắt đầu (bộ Dễ)')],
+          [t('Start','Bắt đầu'),t('Event popup with milestone 1, the 72 h timer and the rewards of the picked set. 1st time: a short how-to.','Popup sự kiện với mốc 1, timer 72 giờ và phần thưởng của bộ đã chọn. Lần đầu: kèm hướng dẫn ngắn.'),t('Close → Live','Đóng → Đang chạy')],
+          [t('Live','Đang chạy'),t('Home icon with timer, progress and multiplier. Counter in the level.','Biểu tượng ở màn hình chính kèm timer, tiến độ và hệ số. Bộ đếm trong màn.'),t('Win, Level Complete popup (after the Leaderboard) → add [event items], fill the bar · Milestone full → next milestone, reward ready to claim · Milestone 20 → Done','Thắng, popup Level Complete (sau Bảng xếp hạng) → cộng [vật phẩm sự kiện], cập nhật thanh tiến độ · Mốc đầy → sang mốc tiếp, quà chờ nhận · Mốc 20 → Hoàn thành')],
+          [t('Done','Hoàn thành'),t('Icon with a check','Biểu tượng có dấu tích'),t('Timer over → End','Hết giờ → Kết thúc')],
+          [t('End','Kết thúc'),t('Event end popup with the result and any unclaimed rewards','Popup kết thúc kèm kết quả và phần thưởng chưa nhận'),t('Close → Cooldown','Đóng → Nghỉ')],
+          [t('Cooldown','Nghỉ'),t('Icon with the time until the next event (24 h)','Biểu tượng hiện thời gian tới sự kiện mới (24 giờ)'),t('Cooldown over → pick a set by last progress → Start','Hết thời gian nghỉ → chọn bộ mốc theo tiến độ lần trước → Bắt đầu')]
+        ],'compact'))+
+      kv([
+        [t('Popup timing','Thời điểm popup'),t(`The event popup shows after the player completes a level and returns Home, so it never overlaps other popups. If the Leaderboard (7.6) has something to show at Home, it goes first. The [event items] and progress bar update earlier, on the Level Complete popup.`,`Popup sự kiện hiện sau khi người chơi hoàn thành màn và về màn hình chính, nên không trùng với các popup khác. Nếu Bảng xếp hạng (mục 7.6) có nội dung cần hiện ở màn hình chính thì hiện trước. [Vật phẩm sự kiện] và thanh tiến độ đã cập nhật trước đó, ở popup Level Complete.`)],
+        [t('Offline','Offline'),t(`The 72 h timer and the 24 h cooldown run on server time, also offline. A player who comes back after the cooldown gets the new event on the next Home visit.`,`Timer 72 giờ và 24 giờ nghỉ chạy theo giờ server, kể cả khi offline. Người chơi quay lại sau thời gian nghỉ sẽ nhận sự kiện mới ở lần về màn hình chính tiếp theo.`)],
+        [t('Numbers','Con số'),t(`Required level, length, cooldown, max multiplier, the 3 sets (milestones and rewards) and the set rule are remote config (5).`,`Màn yêu cầu, thời gian, thời gian nghỉ, hệ số tối đa, 3 bộ mốc (số [vật phẩm sự kiện] và phần thưởng) và quy tắc chọn bộ nằm trong cấu hình từ xa (mục 5).`)]
+      ])),'150px minmax(0,1fr)');
 
   /* ===== 8. Change note ===== */
   /* Add one day() block per day, newest first, with one ent per area changed */
@@ -1715,6 +2184,8 @@ function render(){
   runSearch(false);
   spy();
   startDemos();
+  lbsUI();
+  ceTabsUI();
 }
 function setLang(l){
   if(l===lang||(l!=='en'&&l!=='vi'))return;
